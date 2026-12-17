@@ -1,0 +1,12 @@
+{
+  "@@locale": "en",
+  "appName": "Yours",
+  "@appName": {
+    "description": "The display name of the application"
+  },
+  "errorFallbackTitle": "Something went wrong",
+  "errorFallbackBody": "Your journal data is safe on this device. Tap below to restart the app.",
+  "restart": "Restart",
+  "eraseAllData": "Erase all data",
+  "shareDiagnostics": "Share diagnostics"
+}
