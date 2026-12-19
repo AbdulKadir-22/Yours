@@ -1,4 +1,4 @@
-import 'package:diary/features/entries/presentation/widgets/mention_text_controller.dart';
+import 'package:yours/features/entries/presentation/widgets/mention_text_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -45,7 +45,7 @@ void main() {
         characterName: 'Aiko',
       );
 
-      expect(updated.text, 'Walking with [[char:c1|Aiko]] ');
+      expect(updated.text, 'Walking with @Aiko ');
       expect(updated.selection.baseOffset, updated.text.length);
     });
   });

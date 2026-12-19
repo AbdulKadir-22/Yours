@@ -16,7 +16,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
       body: ListView.separated(
         padding: const EdgeInsets.only(bottom: AppSpacing.xl),
         itemCount: PrivacyPolicyContent.sections.length,
-        separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.lg),
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.lg),
         itemBuilder: (context, index) {
           final section = PrivacyPolicyContent.sections[index];
           return Column(

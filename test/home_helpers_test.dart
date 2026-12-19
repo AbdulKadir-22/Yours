@@ -1,7 +1,7 @@
-import 'package:diary/core/utils/date_formatter.dart';
-import 'package:diary/features/home/domain/home_stats.dart';
-import 'package:diary/features/home/presentation/providers/home_provider.dart';
-import 'package:diary/features/tasks/domain/entities/task.dart';
+import 'package:yours/core/utils/date_formatter.dart';
+import 'package:yours/features/home/domain/home_stats.dart';
+import 'package:yours/features/home/presentation/providers/home_provider.dart';
+import 'package:yours/features/tasks/domain/entities/task.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

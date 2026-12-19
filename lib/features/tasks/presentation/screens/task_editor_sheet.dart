@@ -11,7 +11,6 @@ import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../characters/domain/character.dart';
 import '../../../characters/presentation/providers/characters_provider.dart';
-import '../../../entries/domain/journal_entry.dart';
 import '../../../entries/presentation/widgets/mention_text_controller.dart';
 import '../../domain/entities/task.dart';
 import '../../domain/utils/task_date_utils.dart';

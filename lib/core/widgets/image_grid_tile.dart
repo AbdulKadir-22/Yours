@@ -49,7 +49,7 @@ class ImageGridTile extends StatelessWidget {
               Image.file(
                 imageFile,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Center(
+                errorBuilder: (_, _, _) => Center(
                   child: Icon(
                     LucideIcons.image,
                     color: scheme.onSurface.withValues(alpha: 0.35),

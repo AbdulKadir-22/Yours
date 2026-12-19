@@ -126,7 +126,7 @@ void main() {
     expect(find.text('Entries'), findsOneWidget);
     expect(find.text('Tasks today'), findsOneWidget);
     expect(find.text('2 overdue'), findsOneWidget);
-    expect(find.text('People'), findsOneWidget);
+    expect(find.text('Characters'), findsOneWidget);
     expect(find.byType(TodayTaskRow), findsNWidgets(3));
     expect(find.text('Trip to Kyoto, Japan'), findsOneWidget);
   });
@@ -159,16 +159,16 @@ void main() {
   });
 
   testWidgets('renders empty today-tasks state', (tester) async {
-    final vm = HomeViewModel(
-      stats: const HomeStats(
+    const vm = HomeViewModel(
+      stats: HomeStats(
         totalEntries: 0,
         streak: 0,
         characterCount: 0,
         tasksToday: 0,
         overdueCount: 0,
       ),
-      todayTasks: const [],
-      recentEntries: const [],
+      todayTasks: [],
+      recentEntries: [],
     );
 
     await tester.pumpWidget(buildSubject(vm: vm));

@@ -258,7 +258,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       dayTasks.where((t) => t.isCompleted).length;
 
                   if (active.isEmpty && done.isEmpty && overdue.isEmpty) {
-                    return SliverFillRemaining(
+                    return const SliverFillRemaining(
                       hasScrollBody: false,
                       child: EmptyState(
                         icon: LucideIcons.checkSquare,

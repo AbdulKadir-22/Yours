@@ -21,6 +21,11 @@ class StoredImage {
 /// Interface for storing, resolving, and deleting local journal images.
 abstract interface class ImageStorageService {
   Future<StoredImage> save(String sourcePath);
+
+  /// Compresses an avatar image to WebP (max 512px, quality 80) and saves it
+  /// under `<appDocuments>/avatars/`. Returns the absolute path on disk.
+  Future<String> saveAvatar(String sourcePath);
+
   Future<void> delete(String relativePath);
   Future<File> resolve(String relativePath);
   Future<File> resolveThumbnail(String relativePath);
@@ -90,6 +95,32 @@ class LocalImageStorageService implements ImageStorageService {
       thumbnailRelativePath: thumbRelPath,
       sizeBytes: sizeBytes,
     );
+  }
+
+  @override
+  Future<String> saveAvatar(String sourcePath) async {
+    final docs = await _docsDir;
+    final avatarsDir = Directory(p.join(docs.path, 'avatars'));
+    if (!await avatarsDir.exists()) await avatarsDir.create(recursive: true);
+
+    final id = _uuid.v4();
+    final targetPath = p.join(avatarsDir.path, '$id.webp');
+
+    final compressed = await FlutterImageCompress.compressAndGetFile(
+      sourcePath,
+      targetPath,
+      format: CompressFormat.webp,
+      quality: 80,
+      minWidth: 512,
+      minHeight: 512,
+    );
+
+    if (compressed == null) {
+      // Fallback: copy original if compression is unsupported on current platform.
+      await File(sourcePath).copy(targetPath);
+    }
+
+    return targetPath;
   }
 
   @override

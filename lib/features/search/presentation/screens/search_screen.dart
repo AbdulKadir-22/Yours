@@ -295,7 +295,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   itemCount: results.images.length,
-                                  separatorBuilder: (_, __) =>
+                                  separatorBuilder: (_, _) =>
                                       const SizedBox(width: AppSpacing.sm),
                                   itemBuilder: (context, index) {
                                     final img = results.images[index];

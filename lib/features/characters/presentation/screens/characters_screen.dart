@@ -49,7 +49,7 @@ class CharactersScreen extends ConsumerWidget {
                     'Loading...',
                     style: theme.textTheme.bodySmall,
                   ),
-                  error: (_, __) => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 PrimaryButton(

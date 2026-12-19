@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../../../../app/providers.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_text_field.dart';
@@ -42,8 +43,11 @@ class _ProfileEditSheetState extends ConsumerState<ProfileEditSheet> {
 
   Future<void> _pickPhoto() async {
     final file = await _picker.pickImage(source: ImageSource.gallery);
-    if (file != null && mounted) {
-      setState(() => _avatarPath = file.path);
+    if (file == null || !mounted) return;
+    final webpPath =
+        await ref.read(imageStorageServiceProvider).saveAvatar(file.path);
+    if (mounted) {
+      setState(() => _avatarPath = webpPath);
     }
   }
 

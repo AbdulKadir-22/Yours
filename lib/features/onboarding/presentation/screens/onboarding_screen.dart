@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../../../../app/providers.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_text_field.dart';
@@ -34,8 +35,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _pickAvatar() async {
     final file = await _picker.pickImage(source: ImageSource.gallery);
-    if (file != null && mounted) {
-      setState(() => _avatarPath = file.path);
+    if (file == null || !mounted) return;
+    final webpPath =
+        await ref.read(imageStorageServiceProvider).saveAvatar(file.path);
+    if (mounted) {
+      setState(() => _avatarPath = webpPath);
     }
   }
 

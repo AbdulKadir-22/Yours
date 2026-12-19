@@ -26,8 +26,8 @@ import '../features/tasks/presentation/screens/tasks_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   _RouterRefreshNotifier(Ref ref) {
-    ref.listen(profileProvider, (_, __) => notifyListeners());
-    ref.listen(lockControllerProvider, (_, __) => notifyListeners());
+    ref.listen(profileProvider, (_, _) => notifyListeners());
+    ref.listen(lockControllerProvider, (_, _) => notifyListeners());
   }
 }
 

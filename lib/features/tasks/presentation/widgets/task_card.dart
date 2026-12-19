@@ -6,7 +6,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../domain/entities/task.dart';
-import '../../domain/utils/task_date_utils.dart';
 
 Color priorityColor(TaskPriority priority) {
   return switch (priority) {

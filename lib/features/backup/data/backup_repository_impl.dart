@@ -180,6 +180,42 @@ class BackupRepositoryImpl implements BackupRepository {
     }
   }
 
+  /// Packages a character photo or profile avatar into [target] and returns
+  /// the portable relative archive path to write into `data.json`.
+  /// Handles both paths inside [docs] and external absolute paths (e.g.
+  /// `image_picker` cache files) by copying them under [fallbackArchivePrefix].
+  Future<String?> _packageAvatarFile(
+    Map<String, Uint8List> target,
+    Directory docs,
+    String? storedPath,
+    String fallbackArchivePrefix,
+  ) async {
+    if (storedPath == null || storedPath.isEmpty) return storedPath;
+
+    final String relPath;
+    final File file;
+    if (p.isAbsolute(storedPath)) {
+      file = File(storedPath);
+      if (p.isWithin(docs.path, storedPath)) {
+        relPath = _normalizeArchivePath(p.relative(storedPath, from: docs.path));
+      } else {
+        if (!await file.exists()) return storedPath;
+        final rawExt = p.extension(storedPath);
+        final ext = rawExt.isNotEmpty && rawExt.length <= 10 ? rawExt : '.jpg';
+        relPath = _normalizeArchivePath('$fallbackArchivePrefix$ext');
+      }
+    } else {
+      relPath = _normalizeArchivePath(storedPath);
+      file = File(p.join(docs.path, storedPath));
+    }
+
+    if (!_isSafeArchivePath(relPath)) return storedPath;
+    if (!target.containsKey(relPath) && await file.exists()) {
+      target[relPath] = await file.readAsBytes();
+    }
+    return target.containsKey(relPath) ? relPath : storedPath;
+  }
+
   @override
   Future<Uint8List> exportArchive({String? passphrase}) async {
     final entries = await _db.select(_db.entries).get();
@@ -199,34 +235,47 @@ class BackupRepositoryImpl implements BackupRepository {
       final thumbRel = p.join('images', 'thumbs', p.basename(img.path));
       await _addFileIfInsideDocs(imageFiles, docs, thumbRel);
     }
-    for (final c in characters) {
-      await _addFileIfInsideDocs(imageFiles, docs, c.photoPath);
-    }
+
+    final exportedSettings = <Map<String, String>>[];
     for (final s in settings) {
       if (s.key == 'profile_avatar_path') {
-        await _addFileIfInsideDocs(imageFiles, docs, s.value);
+        final archivedPath = await _packageAvatarFile(
+          imageFiles,
+          docs,
+          s.value,
+          'avatars/profile/owner',
+        );
+        exportedSettings.add({'key': s.key, 'value': archivedPath ?? s.value});
+      } else {
+        exportedSettings.add({'key': s.key, 'value': s.value});
       }
+    }
+
+    final exportedCharacters = <Map<String, dynamic>>[];
+    for (final c in characters) {
+      final archivedPhoto = await _packageAvatarFile(
+        imageFiles,
+        docs,
+        c.photoPath,
+        'avatars/characters/${c.id}',
+      );
+      exportedCharacters.add({
+        'id': c.id,
+        'name': c.name,
+        'relation': c.relation,
+        'photoPath': archivedPhoto,
+        'birthday': c.birthday?.toIso8601String(),
+        'metOn': c.metOn?.toIso8601String(),
+        'notes': c.notes,
+        'createdAt': c.createdAt.toIso8601String(),
+      });
     }
 
     final payload = {
       'schemaVersion': _db.schemaVersion,
       'exportedAt': DateTime.now().toIso8601String(),
-      'settings': [
-        for (final s in settings) {'key': s.key, 'value': s.value},
-      ],
-      'characters': [
-        for (final c in characters)
-          {
-            'id': c.id,
-            'name': c.name,
-            'relation': c.relation,
-            'photoPath': c.photoPath,
-            'birthday': c.birthday?.toIso8601String(),
-            'metOn': c.metOn?.toIso8601String(),
-            'notes': c.notes,
-            'createdAt': c.createdAt.toIso8601String(),
-          },
-      ],
+      'settings': exportedSettings,
+      'characters': exportedCharacters,
       'entries': [
         for (final e in entries)
           {
@@ -419,6 +468,18 @@ class BackupRepositoryImpl implements BackupRepository {
         extractedFiles[entry.key] = target;
       }
 
+      // Resolves relative archive paths back to absolute local paths for AvatarImage.
+      String? resolveRestoredAvatarPath(String? storedPath) {
+        if (storedPath == null || storedPath.isEmpty) return storedPath;
+        final normalized = _normalizeArchivePath(storedPath);
+        if (!p.isAbsolute(storedPath) &&
+            _isSafeArchivePath(normalized) &&
+            extractedFiles.containsKey(normalized)) {
+          return p.joinAll([docs.path, ...normalized.split('/')]);
+        }
+        return storedPath;
+      }
+
       await _db.transaction(() async {
         if (mode == BackupImportMode.replace) {
           if (hasTasksSection) {
@@ -465,7 +526,9 @@ class BackupRepositoryImpl implements BackupRepository {
                   id: newId,
                   name: c['name'] as String,
                   relation: c['relation'] as String,
-                  photoPath: Value(c['photoPath'] as String?),
+                  photoPath: Value(
+                    resolveRestoredAvatarPath(c['photoPath'] as String?),
+                  ),
                   birthday: Value(
                     c['birthday'] != null
                         ? DateTime.parse(c['birthday'] as String)
@@ -631,8 +694,14 @@ class BackupRepositoryImpl implements BackupRepository {
             final value = s['value'] as String?;
             if (key == null || value == null) continue;
             if (_preservedLocalSettingKeys.contains(key)) continue;
+            final resolvedValue = key == 'profile_avatar_path'
+                ? (resolveRestoredAvatarPath(value) ?? value)
+                : value;
             await _db.into(_db.appSettings).insertOnConflictUpdate(
-                  db.AppSettingsCompanion.insert(key: key, value: value),
+                  db.AppSettingsCompanion.insert(
+                    key: key,
+                    value: resolvedValue,
+                  ),
                 );
           }
         } else {
@@ -647,8 +716,14 @@ class BackupRepositoryImpl implements BackupRepository {
             if (key == null || value == null) continue;
             if (_preservedLocalSettingKeys.contains(key)) continue;
             if (existingSettingKeys.contains(key)) continue;
+            final resolvedValue = key == 'profile_avatar_path'
+                ? (resolveRestoredAvatarPath(value) ?? value)
+                : value;
             await _db.into(_db.appSettings).insertOnConflictUpdate(
-                  db.AppSettingsCompanion.insert(key: key, value: value),
+                  db.AppSettingsCompanion.insert(
+                    key: key,
+                    value: resolvedValue,
+                  ),
                 );
           }
         }

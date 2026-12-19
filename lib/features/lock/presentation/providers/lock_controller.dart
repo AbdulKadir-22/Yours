@@ -60,15 +60,15 @@ class LockController extends Notifier<LockState> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState appState) {
-    if (appState == AppLifecycleState.inactive ||
-        appState == AppLifecycleState.paused) {
-      state = state.copyWith(isPrivacyOverlayVisible: true);
-      if (appState == AppLifecycleState.paused) {
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      this.state = this.state.copyWith(isPrivacyOverlayVisible: true);
+      if (state == AppLifecycleState.paused) {
         _backgroundedAt = DateTime.now();
       }
-    } else if (appState == AppLifecycleState.resumed) {
-      state = state.copyWith(isPrivacyOverlayVisible: false);
+    } else if (state == AppLifecycleState.resumed) {
+      this.state = this.state.copyWith(isPrivacyOverlayVisible: false);
       final bg = _backgroundedAt;
       _backgroundedAt = null;
       if (bg != null && DateTime.now().difference(bg).inSeconds > 30) {

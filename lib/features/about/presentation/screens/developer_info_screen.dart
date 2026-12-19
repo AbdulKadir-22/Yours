@@ -32,7 +32,7 @@ class DeveloperInfoScreen extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.lg),
-            AppCard(
+            const AppCard(
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
@@ -42,7 +42,7 @@ class DeveloperInfoScreen extends StatelessWidget {
                     subtitle: 'contact@abdulkadir.in',
                     showChevron: false,
                   ),
-                  const Divider(height: 1),
+                  Divider(height: 1),
                   SettingsTile(
                     icon: LucideIcons.globe,
                     label: 'Website',

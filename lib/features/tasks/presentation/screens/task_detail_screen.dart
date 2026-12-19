@@ -40,7 +40,7 @@ class TaskDetailScreen extends ConsumerWidget {
     return AppScaffold(
       body: taskAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const EmptyState(
+        error: (_, _) => const EmptyState(
           icon: LucideIcons.alertCircle,
           message: 'Could not load task',
         ),

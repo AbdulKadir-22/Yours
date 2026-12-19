@@ -289,7 +289,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       );
                     },
                     loading: () => Text('Calculating...', style: theme.textTheme.bodySmall),
-                    error: (_, __) => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Row(
@@ -334,7 +334,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       style: theme.textTheme.bodySmall,
                     ),
                     loading: () => const SizedBox.shrink(),
-                    error: (_, __) => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
                   ),
                 ],
               ),

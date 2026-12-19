@@ -60,7 +60,7 @@ class TaskGroupHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (trailingAction != null) trailingAction!,
+          ?trailingAction,
         ],
       ),
     );

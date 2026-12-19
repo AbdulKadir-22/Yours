@@ -1,5 +1,5 @@
-import 'package:diary/core/security/pin_attempt_guard.dart';
-import 'package:diary/core/security/pin_hasher.dart';
+import 'package:yours/core/security/pin_attempt_guard.dart';
+import 'package:yours/core/security/pin_hasher.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 

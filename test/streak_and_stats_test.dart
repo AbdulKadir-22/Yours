@@ -1,7 +1,7 @@
-import 'package:diary/features/characters/data/mock_characters_repository.dart';
-import 'package:diary/features/entries/data/mock_entries_repository.dart';
-import 'package:diary/features/entries/domain/journal_entry.dart';
-import 'package:diary/features/home/domain/get_home_stats_use_case.dart';
+import 'package:yours/features/characters/data/mock_characters_repository.dart';
+import 'package:yours/features/entries/data/mock_entries_repository.dart';
+import 'package:yours/features/entries/domain/journal_entry.dart';
+import 'package:yours/features/home/domain/get_home_stats_use_case.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

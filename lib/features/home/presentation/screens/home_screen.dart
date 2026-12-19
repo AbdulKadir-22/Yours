@@ -221,7 +221,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               else
                 SliverList.separated(
                   itemCount: vm.recentEntries.length,
-                  separatorBuilder: (_, __) =>
+                  separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.sm),
                   itemBuilder: (context, index) {
                     final entry = vm.recentEntries[index];
@@ -250,24 +250,24 @@ class _HomeSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(child: _SkeletonBox(height: 76)),
-            const SizedBox(width: AppSpacing.sm),
+            SizedBox(width: AppSpacing.sm),
             Expanded(child: _SkeletonBox(height: 76)),
-            const SizedBox(width: AppSpacing.sm),
+            SizedBox(width: AppSpacing.sm),
             Expanded(child: _SkeletonBox(height: 76)),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
-        const _SkeletonBox(height: 140),
-        const SizedBox(height: AppSpacing.md),
-        const _SkeletonBox(height: 112),
-        const SizedBox(height: AppSpacing.sm),
-        const _SkeletonBox(height: 112),
+        SizedBox(height: AppSpacing.md),
+        _SkeletonBox(height: 140),
+        SizedBox(height: AppSpacing.md),
+        _SkeletonBox(height: 112),
+        SizedBox(height: AppSpacing.sm),
+        _SkeletonBox(height: 112),
       ],
     );
   }

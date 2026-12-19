@@ -36,6 +36,7 @@ void main() {
 
   group('BackupRepositoryImpl end-to-end', () {
     late Directory srcDir;
+    late Directory srcCacheDir;
     late Directory dstDir;
     late db.AppDatabase srcDb;
     late db.AppDatabase dstDb;
@@ -44,6 +45,8 @@ void main() {
 
     setUp(() async {
       srcDir = await Directory.systemTemp.createTemp('yours_backup_src_');
+      srcCacheDir =
+          await Directory.systemTemp.createTemp('yours_backup_cache_');
       dstDir = await Directory.systemTemp.createTemp('yours_backup_dst_');
       srcDb = db.AppDatabase.inMemory();
       dstDb = db.AppDatabase.inMemory();
@@ -61,13 +64,14 @@ void main() {
       await srcDb.close();
       await dstDb.close();
       if (await srcDir.exists()) await srcDir.delete(recursive: true);
+      if (await srcCacheDir.exists()) await srcCacheDir.delete(recursive: true);
       if (await dstDir.exists()) await dstDir.delete(recursive: true);
     });
 
     Future<void> seedSourceData() async {
       final now = DateTime(2026, 12, 19, 10, 30);
 
-      // Write image + thumbnail + character photo + profile avatar
+      // Write image + thumbnail + external cache character photo & profile avatar
       final imgFile = File(p.join(srcDir.path, 'images', 'img1.webp'));
       await imgFile.parent.create(recursive: true);
       await imgFile.writeAsBytes([1, 2, 3, 4, 5]);
@@ -77,11 +81,18 @@ void main() {
       await thumbFile.parent.create(recursive: true);
       await thumbFile.writeAsBytes([9, 8, 7]);
 
+      final charPhotoFile = File(p.join(srcCacheDir.path, 'grace_photo.jpg'));
+      await charPhotoFile.writeAsBytes([11, 22, 33]);
+
+      final ownerAvatarFile = File(p.join(srcCacheDir.path, 'owner_avatar.png'));
+      await ownerAvatarFile.writeAsBytes([44, 55, 66]);
+
       await srcDb.into(srcDb.characters).insert(
             db.CharactersCompanion.insert(
               id: 'c1',
               name: 'Grace',
               relation: 'Friend',
+              photoPath: Value(charPhotoFile.path),
               createdAt: now,
             ),
           );
@@ -145,6 +156,12 @@ void main() {
           );
       await srcDb.into(srcDb.appSettings).insertOnConflictUpdate(
             db.AppSettingsCompanion.insert(
+              key: 'profile_avatar_path',
+              value: ownerAvatarFile.path,
+            ),
+          );
+      await srcDb.into(srcDb.appSettings).insertOnConflictUpdate(
+            db.AppSettingsCompanion.insert(
               key: 'lock_enabled',
               value: 'true',
             ),
@@ -195,6 +212,19 @@ void main() {
         await File(p.join(dstDir.path, 'images', 'img1.webp')).readAsBytes(),
         [1, 2, 3, 4, 5],
       );
+      final restoredChar = (await dstDb.select(dstDb.characters).get()).single;
+      expect(restoredChar.name, 'Grace');
+      expect(restoredChar.photoPath,
+          p.join(dstDir.path, 'avatars', 'characters', 'c1.jpg'));
+      expect(await File(restoredChar.photoPath!).readAsBytes(), [11, 22, 33]);
+
+      final avatarRow = await (dstDb.select(dstDb.appSettings)
+            ..where((t) => t.key.equals('profile_avatar_path')))
+          .getSingle();
+      expect(avatarRow.value,
+          p.join(dstDir.path, 'avatars', 'profile', 'owner.png'));
+      expect(await File(avatarRow.value).readAsBytes(), [44, 55, 66]);
+
       expect(
         await File(p.join(dstDir.path, 'images', 'thumbs', 'img1.webp'))
             .readAsBytes(),

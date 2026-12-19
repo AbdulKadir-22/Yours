@@ -190,7 +190,7 @@ class SettingsScreen extends ConsumerWidget {
                       packageInfoAsync.when(
                         data: (info) => '${info.version} (${info.buildNumber})',
                         loading: () => '...',
-                        error: (_, __) => '1.0.0',
+                        error: (_, _) => '1.0.0',
                       ),
                       style: theme.textTheme.bodySmall,
                     ),

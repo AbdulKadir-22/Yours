@@ -26,7 +26,7 @@ class JournalApp extends ConsumerWidget {
       builder: (context, child) {
         return Stack(
           children: [
-            if (child != null) child,
+            ?child,
             if (showPrivacyOverlay)
               const Positioned.fill(
                 child: ColoredBox(

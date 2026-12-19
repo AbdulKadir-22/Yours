@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../../../../app/providers.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -38,9 +39,11 @@ class CharacterDetailScreen extends ConsumerWidget {
     final picker = ImagePicker();
     final file = await picker.pickImage(source: ImageSource.gallery);
     if (file != null) {
+      final webpPath =
+          await ref.read(imageStorageServiceProvider).saveAvatar(file.path);
       await ref
           .read(charactersProvider.notifier)
-          .saveCharacter(character.copyWith(photoPath: file.path));
+          .saveCharacter(character.copyWith(photoPath: webpPath));
     }
   }
 
