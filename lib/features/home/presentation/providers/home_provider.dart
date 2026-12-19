@@ -113,7 +113,7 @@ final homeViewModelProvider = Provider<AsyncValue<HomeViewModel>>((ref) {
   }
 
   final topTasks = sortTodayTasks(combined.values.toList()).take(3).toList();
-  final recentEntries = entries.take(2).toList();
+  final recentEntries = entries;
 
   return AsyncValue.data(
     HomeViewModel(

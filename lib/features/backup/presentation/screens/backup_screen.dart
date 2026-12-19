@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,9 @@ import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../characters/presentation/providers/characters_provider.dart';
 import '../../../entries/presentation/providers/entries_provider.dart';
+import '../../../home/presentation/providers/home_provider.dart';
+import '../../../profile/presentation/providers/profile_provider.dart';
+import '../../../tasks/presentation/providers/task_providers.dart';
 import '../../domain/backup_repository.dart';
 
 final backupStatsProvider = FutureProvider<BackupStats>((ref) async {
@@ -50,6 +54,20 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     _passController.dispose();
     _confirmController.dispose();
     super.dispose();
+  }
+
+  String _formatBackupError(Object error, {required bool isImport}) {
+    if (error is SecretBoxAuthenticationError) {
+      return 'Incorrect passphrase or corrupted encrypted backup file.';
+    }
+    if (error is FormatException) {
+      return error.message;
+    }
+    if (error is FileSystemException) {
+      final action = isImport ? 'read the backup file' : 'save the backup file';
+      return 'Could not $action: ${error.message}';
+    }
+    return error.toString();
   }
 
   Future<void> _export() async {
@@ -83,7 +101,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export failed: $e')),
+          SnackBar(
+            content: Text('Export failed: ${_formatBackupError(e, isImport: false)}'),
+          ),
         );
       }
     } finally {
@@ -93,11 +113,23 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Future<void> _import() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.any);
-    if (result == null || result.files.single.path == null) return;
+    if (result == null || result.files.isEmpty) return;
+
+    final picked = result.files.single;
+    if (picked.path == null && picked.bytes == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not access the selected file.')),
+        );
+      }
+      return;
+    }
 
     setState(() => _isImporting = true);
     try {
-      final bytes = await File(result.files.single.path!).readAsBytes();
+      final bytes = picked.path != null
+          ? await File(picked.path!).readAsBytes()
+          : picked.bytes!;
       String? passphrase;
 
       if (BackupCrypto.isEncryptedBackup(bytes)) {
@@ -129,7 +161,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
       ref.invalidate(entriesProvider);
       ref.invalidate(charactersProvider);
+      ref.invalidate(profileProvider);
+      ref.invalidate(homeStatsProvider);
+      ref.invalidate(overdueTasksProvider);
+      ref.invalidate(tasksForSelectedDateProvider);
+      ref.invalidate(weekSummariesProvider);
+      ref.invalidate(taskStatsProvider);
       ref.invalidate(backupStatsProvider);
+      ref.invalidate(lastExportProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -144,7 +183,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             backgroundColor: AppColors.surfaceRaised,
             title: const Text('Import failed'),
             content: SingleChildScrollView(
-              child: SelectableText(e.toString()),
+              child: SelectableText(_formatBackupError(e, isImport: true)),
             ),
             actions: [
               TextButton(

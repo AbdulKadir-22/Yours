@@ -10,6 +10,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/security/pin_attempt_guard.dart';
 import '../../../../core/security/pin_hasher.dart';
+import '../../../../core/security/screen_security_service.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/pin_dots.dart';
 import '../../../../core/widgets/pin_keypad.dart';
@@ -38,11 +39,13 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   @override
   void initState() {
     super.initState();
+    ScreenSecurityService.setFlagSecure(true);
     _checkInitialState();
   }
 
   @override
   void dispose() {
+    ScreenSecurityService.setFlagSecure(false);
     _countdownTimer?.cancel();
     super.dispose();
   }

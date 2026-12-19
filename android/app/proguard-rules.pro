@@ -26,5 +26,12 @@
 -keep class com.mr.flutter.plugin.filepicker.** { *; }
 -keep class dev.fluttercommunity.plus.share.** { *; }
 
+# flutter_local_notifications (uses Gson TypeToken for scheduled notifications)
+-keep class com.dexterous.** { *; }
+-keep class com.google.gson.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+
 # Flutter deferred components (not used; optional Play Core classes)
 -dontwarn com.google.android.play.core.**

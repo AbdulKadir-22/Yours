@@ -1,17 +1,18 @@
-import 'package:diary/app/theme/app_theme.dart';
-import 'package:diary/features/entries/domain/journal_entry.dart';
-import 'package:diary/features/home/domain/home_stats.dart';
-import 'package:diary/features/home/presentation/providers/home_provider.dart';
-import 'package:diary/features/home/presentation/screens/home_screen.dart';
-import 'package:diary/features/home/presentation/widgets/streak_pill.dart';
-import 'package:diary/features/home/presentation/widgets/today_task_row.dart';
-import 'package:diary/features/profile/domain/user_profile.dart';
-import 'package:diary/features/profile/presentation/providers/profile_provider.dart';
-import 'package:diary/features/tasks/domain/entities/task.dart';
-import 'package:diary/features/tasks/domain/repositories/reminder_scheduler.dart';
-import 'package:diary/features/tasks/domain/repositories/task_repository.dart';
-import 'package:diary/features/tasks/domain/use_cases/complete_task.dart';
-import 'package:diary/features/tasks/presentation/providers/task_providers.dart';
+import 'package:yours/app/theme/app_theme.dart';
+import 'package:yours/features/entries/domain/journal_entry.dart';
+import 'package:yours/features/entries/presentation/providers/entries_provider.dart';
+import 'package:yours/features/home/domain/home_stats.dart';
+import 'package:yours/features/home/presentation/providers/home_provider.dart';
+import 'package:yours/features/home/presentation/screens/home_screen.dart';
+import 'package:yours/features/home/presentation/widgets/streak_pill.dart';
+import 'package:yours/features/home/presentation/widgets/today_task_row.dart';
+import 'package:yours/features/profile/domain/user_profile.dart';
+import 'package:yours/features/profile/presentation/providers/profile_provider.dart';
+import 'package:yours/features/tasks/domain/entities/task.dart';
+import 'package:yours/features/tasks/domain/repositories/reminder_scheduler.dart';
+import 'package:yours/features/tasks/domain/repositories/task_repository.dart';
+import 'package:yours/features/tasks/domain/use_cases/complete_task.dart';
+import 'package:yours/features/tasks/presentation/providers/task_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,11 +23,13 @@ class _FakeCompleteTask extends CompleteTask {
   Task? lastCompleted;
 
   @override
-  Future<void> call(
+  Future<Task?> call(
     Task task, {
-    String Function()? idGenerator,
+    required String Function() idGenerator,
+    DateTime? now,
   }) async {
     lastCompleted = task;
+    return null;
   }
 }
 
@@ -38,6 +41,19 @@ class _NoopTaskRepository implements TaskRepository {
 class _NoopReminderScheduler implements ReminderScheduler {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeProfileNotifier extends ProfileNotifier {
+  @override
+  Future<UserProfile?> build() async => const UserProfile(name: 'Grace');
+}
+
+class _FakeEntriesNotifier extends EntriesNotifier {
+  _FakeEntriesNotifier(this._entries);
+  final List<JournalEntry> _entries;
+
+  @override
+  Future<List<JournalEntry>> build() async => _entries;
 }
 
 void main() {
@@ -76,9 +92,7 @@ void main() {
   }) {
     return ProviderScope(
       overrides: [
-        profileProvider.overrideWith(
-          (ref) => Stream.value(const UserProfile(name: 'Grace')),
-        ),
+        profileProvider.overrideWith(_FakeProfileNotifier.new),
         homeViewModelProvider.overrideWithValue(AsyncValue.data(vm)),
         if (fakeComplete != null)
           completeTaskUseCaseProvider.overrideWithValue(fakeComplete),
@@ -193,6 +207,92 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+  });
+
+  test('homeViewModelProvider exposes all journal entries without truncating',
+      () async {
+    final twelveEntries = [
+      for (var i = 1; i <= 12; i++)
+        JournalEntry(
+          id: 'e$i',
+          date: DateTime(2026, 12, i),
+          title: 'Entry $i',
+          body: 'Body for entry $i',
+        ),
+    ];
+
+    final container = ProviderContainer(
+      overrides: [
+        homeStatsProvider.overrideWith(
+          (ref) async => const HomeStats(
+            totalEntries: 12,
+            streak: 3,
+            characterCount: 2,
+          ),
+        ),
+        homeTodayTasksRawProvider.overrideWith(
+          (ref) => Stream.value(const <Task>[]),
+        ),
+        overdueTasksProvider.overrideWith(
+          (ref) => Stream.value(const <Task>[]),
+        ),
+        entriesProvider.overrideWith(() => _FakeEntriesNotifier(twelveEntries)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // Wait for async providers to resolve.
+    await container.read(homeStatsProvider.future);
+    await container.read(entriesProvider.future);
+
+    final vm = container.read(homeViewModelProvider).requireValue;
+    expect(vm.recentEntries.length, 12);
+    expect(vm.recentEntries.last.id, 'e12');
+  });
+
+  testWidgets('all 5 and 12 entries are accessible by scrolling',
+      (tester) async {
+    for (final count in [5, 12]) {
+      final entries = [
+        for (var i = 1; i <= count; i++)
+          JournalEntry(
+            id: 'e$i',
+            date: DateTime(2026, 12, i),
+            title: 'Journal Entry $i',
+            body: 'Body content for entry $i',
+          ),
+      ];
+
+      final vm = HomeViewModel(
+        stats: HomeStats(
+          totalEntries: count,
+          streak: 1,
+          characterCount: 0,
+        ),
+        todayTasks: const [],
+        recentEntries: entries,
+      );
+
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(buildSubject(vm: vm));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Journal Entry $count'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Journal Entry $count'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 }
 

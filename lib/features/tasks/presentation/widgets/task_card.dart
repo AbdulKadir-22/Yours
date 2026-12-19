@@ -54,7 +54,9 @@ class TaskCard extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Text(
-              DateFormat('h:mm a').format(task.deadline!),
+              isOverdue
+                  ? DateFormat('d MMM, h:mm a').format(task.deadline!)
+                  : DateFormat('h:mm a').format(task.deadline!),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: isOverdue ? AppColors.danger : AppColors.textMuted,
               ),

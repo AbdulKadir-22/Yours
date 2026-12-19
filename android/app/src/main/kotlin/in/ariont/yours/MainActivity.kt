@@ -11,8 +11,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Default ON: block screenshots and hide content in recents screen
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // FLAG_SECURE is enabled selectively on sensitive auth screens
+        // (LockScreen, PinSetupScreen) via ScreenSecurityService.
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

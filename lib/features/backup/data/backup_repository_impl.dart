@@ -1,10 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -13,11 +12,135 @@ import '../../../core/database/app_database.dart' as db;
 import '../../../core/security/backup_crypto.dart';
 import '../domain/backup_repository.dart';
 
+/// Device-local security preference keys that should not be overwritten on import.
+const Set<String> _preservedLocalSettingKeys = {
+  'lock_enabled',
+  'biometrics_enabled',
+};
+
+class _EncodeZipInput {
+  const _EncodeZipInput({
+    required this.jsonBytes,
+    required this.imageFiles,
+  });
+
+  final Uint8List jsonBytes;
+  final Map<String, Uint8List> imageFiles;
+}
+
+class _DecodeArchiveInput {
+  const _DecodeArchiveInput({
+    required this.zipBytes,
+    required this.includeImages,
+  });
+
+  final Uint8List zipBytes;
+  final bool includeImages;
+}
+
+class _DecodedBackupArchive {
+  const _DecodedBackupArchive({
+    required this.jsonMap,
+    required this.imageFiles,
+  });
+
+  final Map<String, dynamic> jsonMap;
+  final Map<String, Uint8List> imageFiles;
+}
+
+String _normalizeArchivePath(String rawPath) {
+  return rawPath.replaceAll('\\', '/');
+}
+
+bool _isSafeArchivePath(String archivePath) {
+  final normalized = _normalizeArchivePath(archivePath);
+  if (normalized.isEmpty ||
+      normalized.startsWith('/') ||
+      normalized.contains('\u0000')) {
+    return false;
+  }
+  final segments = normalized.split('/');
+  if (segments.any((s) => s.isEmpty || s == '.' || s == '..')) {
+    return false;
+  }
+  // Reject Windows drive letters like "C:foo".
+  if (segments.first.contains(':')) {
+    return false;
+  }
+  return true;
+}
+
+Uint8List _encodeBackupZip(_EncodeZipInput input) {
+  final archive = Archive();
+  archive.addFile(
+    ArchiveFile('data.json', input.jsonBytes.length, input.jsonBytes),
+  );
+  for (final entry in input.imageFiles.entries) {
+    final name = _normalizeArchivePath(entry.key);
+    archive.addFile(
+      ArchiveFile(name, entry.value.length, entry.value),
+    );
+  }
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+_DecodedBackupArchive _decodeBackupArchive(_DecodeArchiveInput input) {
+  final Archive archive;
+  try {
+    archive = ZipDecoder().decodeBytes(input.zipBytes);
+  } catch (e) {
+    throw FormatException('Invalid or corrupted backup archive: $e');
+  }
+
+  final dataFile = archive.findFile('data.json');
+  if (dataFile == null) {
+    throw const FormatException('Invalid backup: missing data.json.');
+  }
+
+  final Map<String, dynamic> jsonMap;
+  try {
+    final content = utf8.decode(dataFile.content as List<int>);
+    final decoded = jsonDecode(content);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid backup: data.json must be an object.');
+    }
+    jsonMap = decoded;
+  } on FormatException {
+    rethrow;
+  } catch (e) {
+    throw FormatException('Invalid backup: could not read data.json ($e).');
+  }
+
+  final files = <String, Uint8List>{};
+  if (input.includeImages) {
+    for (final file in archive.files) {
+      if (!file.isFile) continue;
+      final normalized = _normalizeArchivePath(file.name);
+      if (normalized == 'data.json') continue;
+      if (!_isSafeArchivePath(normalized)) {
+        throw FormatException(
+          'Invalid backup: unsafe file path "$normalized".',
+        );
+      }
+      files[normalized] = Uint8List.fromList(file.content as List<int>);
+    }
+  }
+
+  return _DecodedBackupArchive(jsonMap: jsonMap, imageFiles: files);
+}
+
 class BackupRepositoryImpl implements BackupRepository {
-  BackupRepositoryImpl(this._db, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
+  BackupRepositoryImpl(
+    this._db, {
+    Uuid? uuid,
+    Future<Directory> Function()? documentsDirectoryProvider,
+  })  : _uuid = uuid ?? const Uuid(),
+        _documentsDirectoryProvider =
+            documentsDirectoryProvider ?? getApplicationDocumentsDirectory;
 
   final db.AppDatabase _db;
   final Uuid _uuid;
+  final Future<Directory> Function() _documentsDirectoryProvider;
 
   @override
   Future<BackupStats> getStats() async {
@@ -33,6 +156,30 @@ class BackupRepositoryImpl implements BackupRepository {
     );
   }
 
+  Future<void> _addFileIfInsideDocs(
+    Map<String, Uint8List> target,
+    Directory docs,
+    String? storedPath,
+  ) async {
+    if (storedPath == null || storedPath.isEmpty) return;
+
+    final String relPath;
+    final File file;
+    if (p.isAbsolute(storedPath)) {
+      if (!p.isWithin(docs.path, storedPath)) return;
+      relPath = _normalizeArchivePath(p.relative(storedPath, from: docs.path));
+      file = File(storedPath);
+    } else {
+      relPath = _normalizeArchivePath(storedPath);
+      file = File(p.join(docs.path, storedPath));
+    }
+
+    if (!_isSafeArchivePath(relPath) || target.containsKey(relPath)) return;
+    if (await file.exists()) {
+      target[relPath] = await file.readAsBytes();
+    }
+  }
+
   @override
   Future<Uint8List> exportArchive({String? passphrase}) async {
     final entries = await _db.select(_db.entries).get();
@@ -40,13 +187,24 @@ class BackupRepositoryImpl implements BackupRepository {
     final links = await _db.select(_db.entryCharacters).get();
     final images = await _db.select(_db.images).get();
     final settings = await _db.select(_db.appSettings).get();
+    final tasks = await _db.select(_db.tasks).get();
+    final subtasks = await _db.select(_db.subtasks).get();
+    final taskCharacters = await _db.select(_db.taskCharacters).get();
 
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await _documentsDirectoryProvider();
     final imageFiles = <String, Uint8List>{};
+
     for (final img in images) {
-      final file = File(p.join(docs.path, img.path));
-      if (await file.exists()) {
-        imageFiles[img.path] = await file.readAsBytes();
+      await _addFileIfInsideDocs(imageFiles, docs, img.path);
+      final thumbRel = p.join('images', 'thumbs', p.basename(img.path));
+      await _addFileIfInsideDocs(imageFiles, docs, thumbRel);
+    }
+    for (final c in characters) {
+      await _addFileIfInsideDocs(imageFiles, docs, c.photoPath);
+    }
+    for (final s in settings) {
+      if (s.key == 'profile_avatar_path') {
+        await _addFileIfInsideDocs(imageFiles, docs, s.value);
       }
     }
 
@@ -96,19 +254,46 @@ class BackupRepositoryImpl implements BackupRepository {
             'createdAt': i.createdAt.toIso8601String(),
           },
       ],
+      'tasks': [
+        for (final t in tasks)
+          {
+            'id': t.id,
+            'title': t.title,
+            'notes': t.notes,
+            'priority': t.priority,
+            'deadlineAt': t.deadlineAt,
+            'deadlineHasTime': t.deadlineHasTime,
+            'completedAt': t.completedAt,
+            'createdAt': t.createdAt,
+            'repeatType': t.repeatType,
+            'repeatWeekdays': t.repeatWeekdays,
+            'repeatInterval': t.repeatInterval,
+            'reminderOffsetMin': t.reminderOffsetMin,
+            'linkedEntryId': t.linkedEntryId,
+            'sortOrder': t.sortOrder,
+          },
+      ],
+      'subtasks': [
+        for (final st in subtasks)
+          {
+            'id': st.id,
+            'taskId': st.taskId,
+            'title': st.title,
+            'isDone': st.isDone,
+            'sortOrder': st.sortOrder,
+          },
+      ],
+      'taskCharacters': [
+        for (final tc in taskCharacters)
+          {'taskId': tc.taskId, 'characterId': tc.characterId},
+      ],
     };
 
-    final jsonBytes = utf8.encode(jsonEncode(payload));
-    final zipBytes = await Isolate.run(() {
-      final archive = Archive();
-      archive.addFile(ArchiveFile('data.json', jsonBytes.length, jsonBytes));
-      for (final entry in imageFiles.entries) {
-        archive.addFile(
-          ArchiveFile(entry.key, entry.value.length, entry.value),
-        );
-      }
-      return Uint8List.fromList(ZipEncoder().encode(archive));
-    });
+    final jsonBytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+    final zipBytes = await compute(
+      _encodeBackupZip,
+      _EncodeZipInput(jsonBytes: jsonBytes, imageFiles: imageFiles),
+    );
 
     if (passphrase != null && passphrase.isNotEmpty) {
       return BackupCrypto.encrypt(zipBytes, passphrase);
@@ -116,9 +301,48 @@ class BackupRepositoryImpl implements BackupRepository {
     return zipBytes;
   }
 
-  Future<Map<String, dynamic>> _decodeAndValidate(
+  void _validatePayload(Map<String, dynamic> jsonMap) {
+    final schemaVersion = jsonMap['schemaVersion'];
+    if (schemaVersion is! int ||
+        schemaVersion < 1 ||
+        schemaVersion > _db.schemaVersion) {
+      throw FormatException(
+        'Unsupported backup schema version: $schemaVersion',
+      );
+    }
+
+    for (final requiredList in const [
+      'characters',
+      'entries',
+      'entryCharacters',
+      'images',
+    ]) {
+      if (jsonMap[requiredList] is! List) {
+        throw FormatException(
+          'Invalid backup: missing or malformed "$requiredList" section.',
+        );
+      }
+    }
+
+    for (final optionalList in const [
+      'settings',
+      'tasks',
+      'subtasks',
+      'taskCharacters',
+    ]) {
+      final value = jsonMap[optionalList];
+      if (value != null && value is! List) {
+        throw FormatException(
+          'Invalid backup: malformed "$optionalList" section.',
+        );
+      }
+    }
+  }
+
+  Future<_DecodedBackupArchive> _decodeAndValidate(
     Uint8List bytes, {
     String? passphrase,
+    required bool includeImages,
   }) async {
     var zipBytes = bytes;
     if (BackupCrypto.isEncryptedBackup(bytes)) {
@@ -128,23 +352,13 @@ class BackupRepositoryImpl implements BackupRepository {
       zipBytes = await BackupCrypto.decrypt(bytes, passphrase);
     }
 
-    final jsonMap = await Isolate.run(() {
-      final archive = ZipDecoder().decodeBytes(zipBytes);
-      final dataFile = archive.findFile('data.json');
-      if (dataFile == null) {
-        throw const FormatException('Invalid backup: missing data.json.');
-      }
-      final content = utf8.decode(dataFile.content as List<int>);
-      return jsonDecode(content) as Map<String, dynamic>;
-    });
+    final decoded = await compute(
+      _decodeBackupArchive,
+      _DecodeArchiveInput(zipBytes: zipBytes, includeImages: includeImages),
+    );
 
-    final schemaVersion = jsonMap['schemaVersion'] as int?;
-    if (schemaVersion == null || schemaVersion > _db.schemaVersion) {
-      throw FormatException(
-        'Unsupported backup schema version: $schemaVersion',
-      );
-    }
-    return jsonMap;
+    _validatePayload(decoded.jsonMap);
+    return decoded;
   }
 
   @override
@@ -152,7 +366,12 @@ class BackupRepositoryImpl implements BackupRepository {
     Uint8List bytes, {
     String? passphrase,
   }) async {
-    final jsonMap = await _decodeAndValidate(bytes, passphrase: passphrase);
+    final decoded = await _decodeAndValidate(
+      bytes,
+      passphrase: passphrase,
+      includeImages: false,
+    );
+    final jsonMap = decoded.jsonMap;
     return BackupSummary(
       schemaVersion: jsonMap['schemaVersion'] as int,
       entryCount: (jsonMap['entries'] as List<dynamic>).length,
@@ -167,42 +386,46 @@ class BackupRepositoryImpl implements BackupRepository {
     required BackupImportMode mode,
     String? passphrase,
   }) async {
-    var zipBytes = bytes;
-    if (BackupCrypto.isEncryptedBackup(bytes)) {
-      if (passphrase == null || passphrase.isEmpty) {
-        throw const FormatException('Passphrase required for encrypted backup.');
-      }
-      zipBytes = await BackupCrypto.decrypt(bytes, passphrase);
-    }
+    final decoded = await _decodeAndValidate(
+      bytes,
+      passphrase: passphrase,
+      includeImages: true,
+    );
+    final jsonMap = decoded.jsonMap;
+    final imageBytesMap = decoded.imageFiles;
 
-    final jsonMap = await _decodeAndValidate(zipBytes);
-    final imageBytesMap = await Isolate.run(() {
-      final archive = ZipDecoder().decodeBytes(zipBytes);
-      final files = <String, Uint8List>{};
-      for (final file in archive.files) {
-        if (file.isFile && file.name != 'data.json') {
-          files[file.name] = Uint8List.fromList(file.content as List<int>);
-        }
-      }
-      return files;
-    });
+    final hasTasksSection = jsonMap['tasks'] is List;
+    final settingsList = (jsonMap['settings'] as List<dynamic>?) ?? const [];
+    final charactersList = jsonMap['characters'] as List<dynamic>;
+    final entriesList = jsonMap['entries'] as List<dynamic>;
+    final entryCharLinks = jsonMap['entryCharacters'] as List<dynamic>;
+    final imagesList = jsonMap['images'] as List<dynamic>;
+    final tasksList = (jsonMap['tasks'] as List<dynamic>?) ?? const [];
+    final subtasksList = (jsonMap['subtasks'] as List<dynamic>?) ?? const [];
+    final taskCharLinks =
+        (jsonMap['taskCharacters'] as List<dynamic>?) ?? const [];
 
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await _documentsDirectoryProvider();
     final tempDir = Directory(p.join(docs.path, 'import_tmp_${_uuid.v4()}'));
     await tempDir.create(recursive: true);
 
     try {
-      // Extract images to temp directory first.
-      final extractedImages = <String, File>{};
+      // Extract files to temp directory first so DB stays untouched on I/O failure.
+      final extractedFiles = <String, File>{};
       for (final entry in imageBytesMap.entries) {
-        final target = File(p.join(tempDir.path, entry.key));
+        final target = File(p.joinAll([tempDir.path, ...entry.key.split('/')]));
         await target.parent.create(recursive: true);
         await target.writeAsBytes(entry.value);
-        extractedImages[entry.key] = target;
+        extractedFiles[entry.key] = target;
       }
 
       await _db.transaction(() async {
         if (mode == BackupImportMode.replace) {
+          if (hasTasksSection) {
+            await _db.delete(_db.subtasks).go();
+            await _db.delete(_db.taskCharacters).go();
+            await _db.delete(_db.tasks).go();
+          }
           await _db.delete(_db.entryCharacters).go();
           await _db.delete(_db.images).go();
           await _db.delete(_db.entries).go();
@@ -220,9 +443,15 @@ class BackupRepositoryImpl implements BackupRepository {
         final existingCharIds = {
           for (final c in await _db.select(_db.characters).get()) c.id,
         };
+        final existingTaskIds = {
+          for (final t in await _db.select(_db.tasks).get()) t.id,
+        };
+        final existingSubtaskIds = {
+          for (final st in await _db.select(_db.subtasks).get()) st.id,
+        };
 
         final charIdMap = <String, String>{};
-        for (final raw in (jsonMap['characters'] as List<dynamic>)) {
+        for (final raw in charactersList) {
           final c = raw as Map<String, dynamic>;
           final oldId = c['id'] as String;
           final newId = (mode == BackupImportMode.merge &&
@@ -254,7 +483,7 @@ class BackupRepositoryImpl implements BackupRepository {
         }
 
         final entryIdMap = <String, String>{};
-        for (final raw in (jsonMap['entries'] as List<dynamic>)) {
+        for (final raw in entriesList) {
           final e = raw as Map<String, dynamic>;
           final date = DateTime.parse(e['date'] as String);
           final title = e['title'] as String;
@@ -286,7 +515,7 @@ class BackupRepositoryImpl implements BackupRepository {
               );
         }
 
-        for (final raw in (jsonMap['entryCharacters'] as List<dynamic>)) {
+        for (final raw in entryCharLinks) {
           final l = raw as Map<String, dynamic>;
           final mappedEntry = entryIdMap[l['entryId'] as String];
           final mappedChar = charIdMap[l['characterId'] as String];
@@ -301,7 +530,7 @@ class BackupRepositoryImpl implements BackupRepository {
           }
         }
 
-        for (final raw in (jsonMap['images'] as List<dynamic>)) {
+        for (final raw in imagesList) {
           final i = raw as Map<String, dynamic>;
           final oldEntryId = i['entryId'] as String?;
           final mappedEntryId =
@@ -322,13 +551,131 @@ class BackupRepositoryImpl implements BackupRepository {
                 ),
               );
         }
+
+        final taskIdMap = <String, String>{};
+        for (final raw in tasksList) {
+          final t = raw as Map<String, dynamic>;
+          final oldId = t['id'] as String;
+          final newId = (mode == BackupImportMode.merge &&
+                  existingTaskIds.contains(oldId))
+              ? _uuid.v4()
+              : oldId;
+          taskIdMap[oldId] = newId;
+
+          final oldLinkedEntryId = t['linkedEntryId'] as String?;
+          final mappedLinkedEntryId = oldLinkedEntryId != null
+              ? entryIdMap[oldLinkedEntryId]
+              : null;
+
+          await _db.into(_db.tasks).insertOnConflictUpdate(
+                db.TasksCompanion.insert(
+                  id: newId,
+                  title: t['title'] as String,
+                  notes: Value((t['notes'] as String?) ?? ''),
+                  priority: Value((t['priority'] as int?) ?? 1),
+                  deadlineAt: Value(t['deadlineAt'] as int?),
+                  deadlineHasTime:
+                      Value((t['deadlineHasTime'] as bool?) ?? false),
+                  completedAt: Value(t['completedAt'] as int?),
+                  createdAt: t['createdAt'] as int,
+                  repeatType: Value((t['repeatType'] as String?) ?? 'none'),
+                  repeatWeekdays: Value((t['repeatWeekdays'] as int?) ?? 0),
+                  repeatInterval: Value((t['repeatInterval'] as int?) ?? 1),
+                  reminderOffsetMin: Value(t['reminderOffsetMin'] as int?),
+                  linkedEntryId: Value(mappedLinkedEntryId),
+                  sortOrder: Value((t['sortOrder'] as int?) ?? 0),
+                ),
+              );
+        }
+
+        for (final raw in subtasksList) {
+          final st = raw as Map<String, dynamic>;
+          final mappedTaskId = taskIdMap[st['taskId'] as String];
+          if (mappedTaskId == null) continue;
+          final oldId = st['id'] as String;
+          final newId = (mode == BackupImportMode.merge &&
+                  existingSubtaskIds.contains(oldId))
+              ? _uuid.v4()
+              : oldId;
+
+          await _db.into(_db.subtasks).insertOnConflictUpdate(
+                db.SubtasksCompanion.insert(
+                  id: newId,
+                  taskId: mappedTaskId,
+                  title: st['title'] as String,
+                  isDone: Value((st['isDone'] as bool?) ?? false),
+                  sortOrder: Value((st['sortOrder'] as int?) ?? 0),
+                ),
+              );
+        }
+
+        for (final raw in taskCharLinks) {
+          final tc = raw as Map<String, dynamic>;
+          final mappedTaskId = taskIdMap[tc['taskId'] as String];
+          final mappedCharId = charIdMap[tc['characterId'] as String];
+          if (mappedTaskId != null && mappedCharId != null) {
+            await _db.into(_db.taskCharacters).insert(
+                  db.TaskCharactersCompanion.insert(
+                    taskId: mappedTaskId,
+                    characterId: mappedCharId,
+                  ),
+                  mode: InsertMode.insertOrIgnore,
+                );
+          }
+        }
+
+        if (mode == BackupImportMode.replace) {
+          for (final raw in settingsList) {
+            final s = raw as Map<String, dynamic>;
+            final key = s['key'] as String?;
+            final value = s['value'] as String?;
+            if (key == null || value == null) continue;
+            if (_preservedLocalSettingKeys.contains(key)) continue;
+            await _db.into(_db.appSettings).insertOnConflictUpdate(
+                  db.AppSettingsCompanion.insert(key: key, value: value),
+                );
+          }
+        } else {
+          // In merge mode, only backfill missing non-security settings.
+          final existingSettingKeys = {
+            for (final s in await _db.select(_db.appSettings).get()) s.key,
+          };
+          for (final raw in settingsList) {
+            final s = raw as Map<String, dynamic>;
+            final key = s['key'] as String?;
+            final value = s['value'] as String?;
+            if (key == null || value == null) continue;
+            if (_preservedLocalSettingKeys.contains(key)) continue;
+            if (existingSettingKeys.contains(key)) continue;
+            await _db.into(_db.appSettings).insertOnConflictUpdate(
+                  db.AppSettingsCompanion.insert(key: key, value: value),
+                );
+          }
+        }
       });
 
-      // Move extracted images into appDocuments only after DB transaction succeeds.
-      for (final entry in extractedImages.entries) {
-        final dest = File(p.join(docs.path, entry.key));
+      // Copy extracted files into appDocuments only after DB transaction succeeds.
+      for (final entry in extractedFiles.entries) {
+        final dest = File(p.joinAll([docs.path, ...entry.key.split('/')]));
         await dest.parent.create(recursive: true);
         await entry.value.copy(dest.path);
+      }
+
+      // Ensure gallery thumbnails exist for older backups that omitted thumbs/.
+      for (final raw in imagesList) {
+        final i = raw as Map<String, dynamic>;
+        final imgPath = i['path'] as String?;
+        if (imgPath == null || imgPath.isEmpty) continue;
+        final normalized = _normalizeArchivePath(imgPath);
+        final fullFile = File(p.joinAll([docs.path, ...normalized.split('/')]));
+        if (!await fullFile.exists()) continue;
+        final thumbFile = File(
+          p.join(docs.path, 'images', 'thumbs', p.basename(normalized)),
+        );
+        if (!await thumbFile.exists()) {
+          await thumbFile.parent.create(recursive: true);
+          await fullFile.copy(thumbFile.path);
+        }
       }
     } finally {
       if (await tempDir.exists()) {
@@ -337,4 +684,3 @@ class BackupRepositoryImpl implements BackupRepository {
     }
   }
 }
-

@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/security/pin_attempt_guard.dart';
 import '../../../../core/security/pin_hasher.dart';
+import '../../../../core/security/screen_security_service.dart';
 import '../../../../core/widgets/app_header.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/pin_dots.dart';
@@ -41,7 +42,14 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
   @override
   void initState() {
     super.initState();
+    ScreenSecurityService.setFlagSecure(true);
     _step = widget.mode == PinFlowMode.setup ? 1 : 0;
+  }
+
+  @override
+  void dispose() {
+    ScreenSecurityService.setFlagSecure(false);
+    super.dispose();
   }
 
   String get _headerTitle {
