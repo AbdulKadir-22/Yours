@@ -12,6 +12,8 @@ class KpiCard extends StatelessWidget {
     required this.value,
     this.icon,
     this.showChevron = false,
+    this.caption,
+    this.captionColor,
     this.onTap,
   });
 
@@ -19,6 +21,8 @@ class KpiCard extends StatelessWidget {
   final String value;
   final IconData? icon;
   final bool showChevron;
+  final String? caption;
+  final Color? captionColor;
   final VoidCallback? onTap;
 
   @override
@@ -47,13 +51,35 @@ class KpiCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(
-                child: Text(
-                  value,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontSize: 20,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontSize: 20,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (caption != null) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          caption!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: captionColor ?? secondaryColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (icon != null)

@@ -17,7 +17,7 @@ Future<void> main() async {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
-      GoogleFonts.config.allowRuntimeFetching = true;
+      GoogleFonts.config.allowRuntimeFetching = false;
 
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
@@ -30,7 +30,9 @@ Future<void> main() async {
       };
 
       ErrorWidget.builder = (details) => ErrorFallbackScreen(
-            errorDetails: kDebugMode ? details.exceptionAsString() : null,
+            errorDetails: kDebugMode
+                ? details.exceptionAsString()
+                : details.exceptionAsString().split('\n').first,
             onRestart: () => main(),
           );
 
@@ -40,7 +42,9 @@ Future<void> main() async {
       LocalLogger.instance.log('FATAL', 'Uncaught zone error: $error');
       runApp(
         ErrorFallbackScreen(
-          errorDetails: kDebugMode ? error.toString() : null,
+          errorDetails: kDebugMode
+              ? error.toString()
+              : error.toString().split('\n').first,
           onRestart: () => main(),
         ),
       );

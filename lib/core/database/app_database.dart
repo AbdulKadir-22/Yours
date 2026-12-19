@@ -68,8 +68,62 @@ class AppSettings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+class Tasks extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get notes => text().withDefault(const Constant(''))();
+  IntColumn get priority => integer().withDefault(const Constant(1))();
+  IntColumn get deadlineAt => integer().nullable()();
+  BoolColumn get deadlineHasTime =>
+      boolean().withDefault(const Constant(false))();
+  IntColumn get completedAt => integer().nullable()();
+  IntColumn get createdAt => integer()();
+  TextColumn get repeatType =>
+      text().withDefault(const Constant('none'))();
+  IntColumn get repeatWeekdays => integer().withDefault(const Constant(0))();
+  IntColumn get repeatInterval => integer().withDefault(const Constant(1))();
+  IntColumn get reminderOffsetMin => integer().nullable()();
+  TextColumn get linkedEntryId =>
+      text().nullable().references(Entries, #id, onDelete: KeyAction.setNull)();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Subtasks extends Table {
+  TextColumn get id => text()();
+  TextColumn get taskId =>
+      text().references(Tasks, #id, onDelete: KeyAction.cascade)();
+  TextColumn get title => text()();
+  BoolColumn get isDone => boolean().withDefault(const Constant(false))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class TaskCharacters extends Table {
+  TextColumn get taskId =>
+      text().references(Tasks, #id, onDelete: KeyAction.cascade)();
+  TextColumn get characterId =>
+      text().references(Characters, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {taskId, characterId};
+}
+
 @DriftDatabase(
-  tables: [Entries, Characters, EntryCharacters, Images, AppSettings],
+  tables: [
+    Entries,
+    Characters,
+    EntryCharacters,
+    Images,
+    AppSettings,
+    Tasks,
+    Subtasks,
+    TaskCharacters,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -120,18 +174,70 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (Migrator m) async {
           await m.createAll();
+          await _createTaskIndexes();
           await _createFtsTablesAndTriggers();
+          await _createTasksFtsAndTriggers();
         },
         onUpgrade: (Migrator m, int from, int to) async {
-          // Future schema migrations (v1 -> v2, etc.) go here.
+          if (from < 2) {
+            await m.createTable(tasks);
+            await m.createTable(subtasks);
+            await m.createTable(taskCharacters);
+            await _createTaskIndexes();
+            await _createTasksFtsAndTriggers();
+          }
         },
       );
+
+  Future<void> _createTaskIndexes() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_tasks_deadline_at ON tasks(deadline_at);',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_tasks_completed_at ON tasks(completed_at);',
+    );
+  }
+
+  Future<void> _createTasksFtsAndTriggers() async {
+    await customStatement('''
+      CREATE VIRTUAL TABLE IF NOT EXISTS tasks_fts USING fts5(
+        id UNINDEXED,
+        title,
+        notes,
+        content='tasks',
+        content_rowid='rowid'
+      );
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS tasks_ai AFTER INSERT ON tasks BEGIN
+        INSERT INTO tasks_fts(rowid, id, title, notes)
+        VALUES (new.rowid, new.id, new.title, new.notes);
+      END;
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS tasks_ad AFTER DELETE ON tasks BEGIN
+        INSERT INTO tasks_fts(tasks_fts, rowid, id, title, notes)
+        VALUES ('delete', old.rowid, old.id, old.title, old.notes);
+      END;
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS tasks_au AFTER UPDATE ON tasks BEGIN
+        INSERT INTO tasks_fts(tasks_fts, rowid, id, title, notes)
+        VALUES ('delete', old.rowid, old.id, old.title, old.notes);
+        INSERT INTO tasks_fts(rowid, id, title, notes)
+        VALUES (new.rowid, new.id, new.title, new.notes);
+      END;
+    ''');
+  }
 
   Future<void> _createFtsTablesAndTriggers() async {
     await customStatement('''

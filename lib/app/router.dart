@@ -21,6 +21,8 @@ import '../features/onboarding/presentation/screens/onboarding_screen.dart';
 import '../features/profile/presentation/providers/profile_provider.dart';
 import '../features/search/presentation/screens/search_screen.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
+import '../features/tasks/presentation/screens/task_detail_screen.dart';
+import '../features/tasks/presentation/screens/tasks_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   _RouterRefreshNotifier(Ref ref) {
@@ -96,7 +98,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           var currentIndex = 0;
           if (location.startsWith('/characters')) {
             currentIndex = 1;
-          } else if (location.startsWith('/settings')) {
+          } else if (location.startsWith('/tasks')) {
             currentIndex = 2;
           }
 
@@ -118,7 +120,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         case 1:
                           context.go('/characters');
                         case 2:
-                          context.go('/settings');
+                          context.go('/tasks');
                       }
                     },
                   ),
@@ -137,10 +139,21 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const CharactersScreen(),
           ),
           GoRoute(
-            path: '/settings',
-            builder: (context, state) => const SettingsScreen(),
+            path: '/tasks',
+            builder: (context, state) => const TasksScreen(),
           ),
         ],
+      ),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/tasks/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          return TaskDetailScreen(taskId: id);
+        },
       ),
       GoRoute(
         path: '/entries/new',

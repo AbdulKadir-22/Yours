@@ -176,7 +176,16 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     final jsonMap = await _decodeAndValidate(zipBytes);
-    final archive = await Isolate.run(() => ZipDecoder().decodeBytes(zipBytes));
+    final imageBytesMap = await Isolate.run(() {
+      final archive = ZipDecoder().decodeBytes(zipBytes);
+      final files = <String, Uint8List>{};
+      for (final file in archive.files) {
+        if (file.isFile && file.name != 'data.json') {
+          files[file.name] = Uint8List.fromList(file.content as List<int>);
+        }
+      }
+      return files;
+    });
 
     final docs = await getApplicationDocumentsDirectory();
     final tempDir = Directory(p.join(docs.path, 'import_tmp_${_uuid.v4()}'));
@@ -185,13 +194,11 @@ class BackupRepositoryImpl implements BackupRepository {
     try {
       // Extract images to temp directory first.
       final extractedImages = <String, File>{};
-      for (final file in archive.files) {
-        if (file.isFile && file.name != 'data.json') {
-          final target = File(p.join(tempDir.path, file.name));
-          await target.parent.create(recursive: true);
-          await target.writeAsBytes(file.content as List<int>);
-          extractedImages[file.name] = target;
-        }
+      for (final entry in imageBytesMap.entries) {
+        final target = File(p.join(tempDir.path, entry.key));
+        await target.parent.create(recursive: true);
+        await target.writeAsBytes(entry.value);
+        extractedImages[entry.key] = target;
       }
 
       await _db.transaction(() async {

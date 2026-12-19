@@ -17,5 +17,12 @@ abstract final class AppColors {
   /// Accent color used strictly for toggles (e.g. App Lock switch).
   static const Color accent = Color(0xFF34C759);
   static const Color danger = Color(0xFFFF453A);
+
+  // Task priority & glow tokens
+  static const Color priorityLow = Color(0xFF6B6B6B);
+  static const Color priorityMedium = Color(0xFF0A84FF);
+  static const Color priorityHigh = Color(0xFFFF9F0A);
+  static const Color priorityUrgent = Color(0xFFFF453A);
+  static const Color glowWhite = Color(0xFFFFFFFF);
 }
 

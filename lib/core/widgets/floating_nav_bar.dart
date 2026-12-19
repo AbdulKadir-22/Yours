@@ -21,7 +21,7 @@ class FloatingNavBar extends StatelessWidget {
     const items = [
       (icon: LucideIcons.home, label: 'Home'),
       (icon: LucideIcons.users, label: 'Characters'),
-      (icon: LucideIcons.settings, label: 'Settings'),
+      (icon: LucideIcons.checkSquare, label: 'To-do'),
     ];
 
     return Material(

@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_text_styles.dart';
 
 /// Full-screen fallback shown when an unhandled error occurs.
-/// Never displays stack traces in release mode.
+/// Displays a concise error summary without stack traces in release mode.
 class ErrorFallbackScreen extends StatelessWidget {
   const ErrorFallbackScreen({
     super.key,
@@ -52,7 +51,7 @@ class ErrorFallbackScreen extends StatelessWidget {
                   ),
                   textAlign: TextAlign.center,
                 ),
-                if (kDebugMode && errorDetails != null) ...[
+                if (errorDetails != null && errorDetails!.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.all(12),

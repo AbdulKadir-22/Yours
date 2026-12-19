@@ -14,6 +14,7 @@ class EntryCard extends StatelessWidget {
     required this.bodyPreview,
     this.characterNames = const [],
     this.imageCount = 0,
+    this.compact = false,
     this.onTap,
   });
 
@@ -22,6 +23,7 @@ class EntryCard extends StatelessWidget {
   final String bodyPreview;
   final List<String> characterNames;
   final int imageCount;
+  final bool compact;
   final VoidCallback? onTap;
 
   @override
@@ -44,7 +46,7 @@ class EntryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (imageCount > 0)
+              if (!compact && imageCount > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.xs,
@@ -89,7 +91,7 @@ class EntryCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ],
-          if (characterNames.isNotEmpty) ...[
+          if (!compact && characterNames.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.xs,
